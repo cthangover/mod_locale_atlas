@@ -134,7 +134,7 @@ namespace Cthangover.LocaleAtlas.Tests
                 .Add("locale/scenarios_en.properties", "a/dup = Two\n")
                 .Add("locale/ru.properties", "a/empty = Пусто\na/dup = Один\n")
                 .Add("scenarios/s.scenario", "text \"Привет\" key=a/missing\noption \"Hi \\\"there\\\"\" key=a/dup -> :x\n")
-                .Add("src/Code.cs", "class C { string s = Tr(\"ui/from_code\"); // Tr(\"ui/commented\")\n}\n")
+                .Add("src/Code.cs", "class C { private const string Locale = \"ui/atlas_\"; string s = Tr(\"ui/from_code\"); string label = Tr(\"ui/dynamic_\" + id); string formatted = Translate(\"ui/formatted\", args); // Tr(\"ui/commented\")\n}\n")
                 .Add("items/i.json", "{ \"Name\": \"items/x/name\", \"Image\": \"items/x.png\" }");
             var result = LocaleAtlasBuilder.Build(new[] { ("m", (IModFileProvider)mod) });
 
@@ -147,6 +147,9 @@ namespace Cthangover.LocaleAtlas.Tests
             ModAssert.True(result.Findings.Any(f => f.Key == "a/empty" && f.Code == "key_empty" && f.Language == "en"), "empty value");
             ModAssert.True(result.Findings.Any(f => f.Key == "a/dup" && f.Code == "key_conflict"), "conflicting duplicate");
             ModAssert.True(result.Keys.ContainsKey("ui/from_code"), "code reference");
+            ModAssert.True(result.Keys.ContainsKey("ui/formatted"), "A literal first argument with formatting arguments still declares a reference");
+            ModAssert.False(result.Keys.ContainsKey("ui/dynamic_"), "A prefix used to construct a key is never looked up on its own");
+            ModAssert.False(result.Keys.ContainsKey("ui/atlas_"), "A constant declaration can supply a prefix without translating it");
             ModAssert.False(result.Keys.ContainsKey("ui/commented"), "commented code is ignored");
             ModAssert.True(result.Keys.ContainsKey("items/x/name"), "json text field");
             ModAssert.False(result.Keys.ContainsKey("items/x.png"), "paths are not keys");

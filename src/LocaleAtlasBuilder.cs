@@ -44,8 +44,8 @@ namespace Cthangover.LocaleAtlas
 
         private static readonly Regex ScenarioKey = new(@"\bkey=(\S+)", RegexOptions.Compiled);
         private static readonly Regex ScenarioLiteral = new(@"^\s*[a-z_]+\s+""((?:[^""\\]|\\.)*)""", RegexOptions.Compiled);
-        private static readonly Regex CodeTranslate = new(@"\b(?:Translate|Tr)\(\s*""(" + KeyPattern + @")""", RegexOptions.Compiled);
-        private static readonly Regex CodeLocale = new(@"\bLocale\s*=\s*""(" + KeyPattern + @")""", RegexOptions.Compiled);
+        private static readonly Regex CodeTranslate = new(@"\b(?:Translate|Tr)\(\s*""(" + KeyPattern + @")""(?=\s*[,\)])", RegexOptions.Compiled);
+        private static readonly Regex CodeLocale = new(@"(?<!\bconst\s+string\s+)\bLocale\s*=\s*""(" + KeyPattern + @")""", RegexOptions.Compiled);
         private static readonly Regex SceneText = new(@"^(?:text|tooltip_text|placeholder_text|title) = ""(" + KeyPattern + @")""\s*$", RegexOptions.Compiled | RegexOptions.Multiline);
         private static readonly Regex JsonTextField = new(@"""(?:Name|Description|Title|Text|Label|locale|title|description|text|label|Key)""\s*:\s*""(" + KeyPattern + @")""", RegexOptions.Compiled);
         // The '@' prefix itself marks a key (CollectionText), so a key without '/' counts too.
