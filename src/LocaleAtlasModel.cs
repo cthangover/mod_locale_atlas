@@ -17,6 +17,7 @@ namespace Cthangover.LocaleAtlas
         public string Key { get; set; }
         public string Language { get; set; }
         public string Value { get; set; }
+        internal string AllowedRepeats { get; set; }
         public string ModId { get; set; }
         public string File { get; set; }
         public int Line { get; set; }

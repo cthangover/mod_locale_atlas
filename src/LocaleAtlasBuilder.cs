@@ -50,14 +50,22 @@ namespace Cthangover.LocaleAtlas
         private static readonly Regex JsonTextField = new(@"""(?:Name|Description|Title|Text|Label|locale|title|description|text|label|Key)""\s*:\s*""(" + KeyPattern + @")""", RegexOptions.Compiled);
         // The '@' prefix itself marks a key (CollectionText), so a key without '/' counts too.
         private static readonly Regex JsonAtKey = new(@"""@([A-Za-z0-9_][A-Za-z0-9_./\-]*)""", RegexOptions.Compiled);
-        private static readonly Regex Placeholder = new(@"\{[A-Za-z0-9_]*\}", RegexOptions.Compiled);
         private static readonly Regex Cyrillic = new(@"\p{IsCyrillic}", RegexOptions.Compiled);
         private static readonly Regex FileExtension = new(@"\.(png|jpe?g|webp|svg|ogg|wav|mp3|tscn|tres|json|scenario|gdshader|cs|gd)$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
         /// <summary>Languages written in Latin script: a Cyrillic value there is almost always an untranslated copy.</summary>
         private static readonly HashSet<string> LatinLanguages = new(StringComparer.OrdinalIgnoreCase) { "en", "de", "fr", "es", "it", "pt", "pl" };
 
+        /// <summary>Analyze providers in load order, treating all supplied mods as active.</summary>
         public static LocaleAtlasResult Build(IReadOnlyList<(string ModId, IModFileProvider Provider)> mods)
+            => Build(mods, null);
+
+        /// <summary>
+        /// Scan all installed packages. The active IDs select the mods whose strings participate
+        /// in the effective translation, in provider order, after the collection packages.
+        /// </summary>
+        public static LocaleAtlasResult Build(IReadOnlyList<(string ModId, IModFileProvider Provider)> mods,
+            IReadOnlyCollection<string> activeModIds)
         {
             var result = new LocaleAtlasResult();
             var collections = new List<(string ModId, string File, JsonElement Root)>();
@@ -89,7 +97,7 @@ namespace Cthangover.LocaleAtlas
             }
 
             BuildRows(result);
-            Analyze(result);
+            Analyze(result, new LocalePlaceholderCheck(result.Mods, activeModIds));
             return result;
         }
 
@@ -117,7 +125,8 @@ namespace Cthangover.LocaleAtlas
 
         private static void ScanLocaleFiles(string modId, IModFileProvider provider, LocaleAtlasResult result)
         {
-            foreach (var file in ListFiles(provider, "locale").OrderBy(f => f, StringComparer.Ordinal))
+            // LocaleLoader applies files in provider order. Sorting here changes the last declaration.
+            foreach (var file in ListFiles(provider, "locale"))
             {
                 var name = Path.GetFileName(file);
                 var language = LanguageOf(name);
@@ -195,6 +204,8 @@ namespace Cthangover.LocaleAtlas
                     result.Entries.Add(new LocaleEntry
                     {
                         Key = key, Language = language, Value = line.Substring(separator + 1).Trim(),
+                        AllowedRepeats = i > 0 && lines[i - 1].Contains('#')
+                            ? LocalePlaceholderCheck.AllowedRepeats(lines[i - 1]) : null,
                         ModId = modId, File = file, Line = i + 1,
                     });
                 }
@@ -396,7 +407,7 @@ namespace Cthangover.LocaleAtlas
             }
         }
 
-        private static void Analyze(LocaleAtlasResult result)
+        private static void Analyze(LocaleAtlasResult result, LocalePlaceholderCheck placeholders)
         {
             foreach (var row in result.Keys.Values)
             {
@@ -464,7 +475,7 @@ namespace Cthangover.LocaleAtlas
                     }
                 }
 
-                AnalyzePlaceholders(row, result);
+                placeholders.Analyze(row, result);
             }
         }
 
@@ -487,28 +498,6 @@ namespace Cthangover.LocaleAtlas
                         Fix = $"{TargetFile(group.Key, first.Via, language, result)}: {row.Key} = {SuggestFromFallback(group, language)}",
                     });
                 }
-            }
-        }
-
-        /// <summary>Placeholders (<c>{0}</c>, <c>{name}</c>) must be the same in every language of one mod.</summary>
-        private static void AnalyzePlaceholders(LocaleKeyRow row, LocaleAtlasResult result)
-        {
-            foreach (var mod in row.DeclaringMods)
-            {
-                var sets = row.Declarations.Values.SelectMany(e => e)
-                    .Where(e => e.ModId == mod && e.Value.Length > 0)
-                    .GroupBy(e => e.Language)
-                    .Select(g => (Entry: g.First(), Set: string.Join(" ", Placeholder.Matches(g.First().Value).Select(m => m.Value).Distinct().OrderBy(v => v, StringComparer.Ordinal))))
-                    .ToList();
-                if (sets.Select(s => s.Set).Distinct().Count() <= 1)
-                    continue;
-                var entry = sets[0].Entry;
-                result.Findings.Add(new LocaleFinding
-                {
-                    Severity = LocaleSeverity.Warning, Code = "placeholder_mismatch", ModId = mod, Key = row.Key, Language = entry.Language,
-                    File = entry.File, Line = entry.Line,
-                    Message = "placeholders differ between languages: " + string.Join("; ", sets.Select(s => $"{s.Entry.Language}: {s.Set.OrEmpty("none")}")),
-                });
             }
         }
 

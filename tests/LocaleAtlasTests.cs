@@ -186,6 +186,100 @@ namespace Cthangover.LocaleAtlas.Tests
             ModAssert.True(result.Keys["x"].References.Any(r => r.Via == "collection"), "@key is a reference");
         }
 
+        [ModTest("map/placeholder_counts_track_each_name_and_source")]
+        public static void PlaceholderCounts()
+        {
+            using var mod = new MemoryProvider("m")
+                .Add("locale/ru.properties", "k = {name} {name} {count}\n")
+                .Add("locale/en.properties", "# localized\nk = {count} {name} {count}\n")
+                .Add("locale/de.properties", "k = {count} {name} {name}\n");
+            var result = LocaleAtlasBuilder.Build(new[] { ("m", (IModFileProvider)mod) });
+            var finding = result.Findings.Single(f => f.Key == "k");
+            ModAssert.Equal("placeholder_count_mismatch", finding.Code);
+            ModAssert.Equal(LocaleSeverity.Warning, finding.Severity);
+            ModAssert.Equal("en", finding.Language);
+            ModAssert.Equal("m", finding.ModId);
+            ModAssert.Equal("locale/en.properties", finding.File);
+            ModAssert.Equal(2, finding.Line);
+            ModAssert.True(finding.Message.Contains("{name}×2") && finding.Message.Contains("{count}×2")
+                && finding.Message.Contains("m/locale/ru.properties:1"), "Include both counts and the reference line.");
+            ModAssert.True(LocaleAtlasReportWriter.BuildMarkdown(result).Contains(finding.Message));
+            ModAssert.True(LocaleAtlasReportWriter.BuildJson(result).Contains(finding.Code));
+        }
+
+        [ModTest("map/placeholder_order_formats_braces_and_approved_repeats")]
+        public static void PlaceholderSyntax()
+        {
+            using var mod = new MemoryProvider("m")
+                .Add("locale/ru.properties", "ok = {0,3:0.00} {{{name}}} {{literal}}\n"
+                    + "other = {name} {n}\nremoved = {name} {n}\nnext = {name}\n")
+                .Add("locale/en.properties", "# locale-atlas allow-repeat {name}\n"
+                    + "ok = {name} {0} {name} {{other}}\n"
+                    + "# locale-atlas allow-repeat {name}\nother = {name} {n} {n}\n"
+                    + "# locale-atlas allow-repeat {name}\nremoved = {name} {name}\nnext = {name} {name}\n");
+            var result = LocaleAtlasBuilder.Build(new[] { ("m", (IModFileProvider)mod) });
+            ModAssert.False(result.Findings.Any(f => f.Key == "ok"), "Escapes, formats and order are not repeated names.");
+            ModAssert.Equal("placeholder_count_mismatch", result.Findings.Single(f => f.Key == "other").Code);
+            ModAssert.Equal("placeholder_mismatch", result.Findings.Single(f => f.Key == "removed").Code);
+            ModAssert.Equal("placeholder_count_mismatch", result.Findings.Single(f => f.Key == "next").Code);
+        }
+
+        [ModTest("map/placeholder_last_line_and_provider_order_win")]
+        public static void PlaceholderOrder()
+        {
+            using var mod = new MemoryProvider("m")
+                .Add("locale/ru.properties", "k = {now}\nd = {old}\nd = {now}\ne = {now}\n")
+                .Add("locale/z_en.properties", "k = {old}\nd = {now}\ne = {old}\n")
+                .Add("locale/a_en.properties", "k = {now}\ne = \n")
+                .Add("locale/inside/en.properties", "k = {not_loaded}\n");
+            var result = LocaleAtlasBuilder.Build(new[] { ("m", (IModFileProvider)mod) });
+            ModAssert.True(result.Errors.Any(f => f.Code == "key_conflict"));
+            ModAssert.True(result.Errors.Any(f => f.Code == "key_empty"));
+            ModAssert.True(result.Errors.Any(f => f.Code == "file_not_loaded"));
+            ModAssert.False(result.Warnings.Any(f => f.Code.StartsWith("placeholder_", StringComparison.Ordinal)),
+                "Overwritten, empty and nested entries must not supply a placeholder signature.");
+        }
+
+        [ModTest("map/placeholder_compares_effective_collections_and_overrides")]
+        public static void PlaceholderOverrides()
+        {
+            using var basis = new MemoryProvider("base")
+                .Add("locale/ru.properties", "k = {a}\nshadow = {x}\n")
+                .Add("locale/en.properties", "k = {a}\nshadow = {old}\n");
+            using var active = new MemoryProvider("over")
+                .Add("locale/en.properties", "shadow = {x}\nk = {a} {a}\npack = {d}\n");
+            using var package = new MemoryProvider("c")
+                .Add("locale/en.properties", "pack = {c}\n")
+                .Add("locale/ru.properties", "pack = {c}\n");
+            var result = LocaleAtlasBuilder.Build(new[] { ("base", (IModFileProvider)basis),
+                ("over", active), (LocaleAtlasBuilder.CollectionSourcePrefix + "c", package) });
+            var findings = result.Warnings.Where(f => f.Code.StartsWith("placeholder_", StringComparison.Ordinal)).ToList();
+            ModAssert.Equal(2, findings.Count);
+            var count = findings.Single(f => f.Key == "k");
+            ModAssert.Equal("placeholder_count_mismatch", count.Code);
+            ModAssert.Equal("over", count.ModId);
+            ModAssert.Equal(2, count.Line);
+            ModAssert.True(count.Message.Contains("base/locale/ru.properties:1"));
+            ModAssert.True(findings.Single(f => f.Key == "pack").Message.Contains("collection:c/locale/ru.properties:1"));
+        }
+
+        [ModTest("map/placeholder_installed_package_stays_separate")]
+        public static void InactivePackage()
+        {
+            using var active = new MemoryProvider("active")
+                .Add("locale/ru.properties", "k = {x}\nmod_off_name = {v}\n")
+                .Add("locale/en.properties", "k = {x}\n");
+            using var inactive = new MemoryProvider("off")
+                .Add("locale/ru.properties", "own = {z}\nmod_off_name = {w}\n")
+                .Add("locale/en.properties", "k = {y}\nown = {z} {z}\nmod_off_name = {w}\n");
+            var result = LocaleAtlasBuilder.Build(new[] { ("active", (IModFileProvider)active), ("off", inactive) },
+                new[] { "active" });
+            var checks = result.Warnings.Where(f => f.Code.StartsWith("placeholder_", StringComparison.Ordinal)).ToList();
+            ModAssert.Equal(2, checks.Count);
+            ModAssert.Equal("own", checks.Single(f => f.Code == "placeholder_count_mismatch").Key);
+            ModAssert.Equal("mod_off_name", checks.Single(f => f.Code == "placeholder_mismatch").Key);
+        }
+
         /// <summary>In-memory mod: paths are mod-relative with '/' separators.</summary>
         private sealed class MemoryProvider : IModFileProvider
         {

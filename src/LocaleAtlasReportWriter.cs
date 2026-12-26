@@ -53,7 +53,7 @@ namespace Cthangover.LocaleAtlas
             AppendFindings(md, "Повторные объявления в одном моде", result.Findings.Where(f => f.Code is "key_duplicate" or "key_conflict"));
             AppendFindings(md, "Тексты коллекций без перевода", result.Findings.Where(f => f.Code == "collection_text_missing"));
             AppendFindings(md, "Прочее (плейсхолдеры, непереведённый текст, формат строк)",
-                result.Findings.Where(f => f.Code is "placeholder_mismatch" or "untranslated" or "line_without_separator" or "empty_key" or "key_whitespace" or "file_not_loaded"));
+                result.Findings.Where(f => f.Code is "placeholder_mismatch" or "placeholder_count_mismatch" or "untranslated" or "line_without_separator" or "empty_key" or "key_whitespace" or "file_not_loaded"));
             AppendModTable(md, result);
             return md.ToString();
         }

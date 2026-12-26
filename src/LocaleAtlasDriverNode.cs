@@ -59,9 +59,10 @@ namespace Cthangover.LocaleAtlas
                     return;
 
                 started = true;
-                var mods = SnapshotMods();
+                var active = ModRegistry.Instance.GetOrderedModIds().ToArray();
+                var mods = SnapshotMods(active);
                 GameLogger.Log("LOCALE_ATLAS", $"building locale map for {mods.Count} mod(s)");
-                pass = Task.Run(() => LocaleAtlasBuilder.Build(mods));
+                pass = Task.Run(() => LocaleAtlasBuilder.Build(mods, active));
                 return;
             }
 
@@ -74,12 +75,12 @@ namespace Cthangover.LocaleAtlas
             }
         }
 
-        private static List<(string, IModFileProvider)> SnapshotMods()
+        private static List<(string, IModFileProvider)> SnapshotMods(IReadOnlyList<string> active)
         {
             var registry = ModRegistry.Instance;
             var result = new List<(string, IModFileProvider)>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var id in registry.GetOrderedModIds())
+            foreach (var id in active)
             {
                 if (registry.Mods.TryGetValue(id, out var info) && info?.FileProvider != null && seen.Add(id))
                     result.Add((id, NestedFolders.Visible(info)));
